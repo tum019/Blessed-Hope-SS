@@ -1,0 +1,6 @@
+{
+  "name": "BHSS Smart",
+  "description": "BHSS Smart by Blessed Hope SS Nakaseke — Connected learning, offline study, live classrooms, performance analytics, and parent updates.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

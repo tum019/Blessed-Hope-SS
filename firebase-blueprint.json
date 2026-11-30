@@ -1,0 +1,519 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated BHSS user account with verified role and private contact details.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "photoUrl": { "type": "string" },
+        "role": { "type": "string", "enum": ["LEARNER", "TEACHER", "PARENT", "ADMIN"] },
+        "grade": { "type": "string" },
+        "schoolPayCode": { "type": "string" },
+        "phone": { "type": "string" },
+        "assignedSubject": { "type": "string" },
+        "assignedSubjects": { "type": "array" },
+        "assignedClasses": { "type": "array" },
+        "linkedChildren": { "type": "array" },
+        "inviteCode": { "type": "string" },
+        "isBlocked": { "type": "boolean" },
+        "isOnline": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last active heartbeat" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "email", "role", "grade", "schoolPayCode", "phone", "assignedSubject", "linkedChildren", "isBlocked", "schoolCode", "createdAt", "updatedAt"]
+    },
+    "DirectoryEntry": {
+      "title": "DirectoryEntry",
+      "description": "Non-PII public school directory entry for classmates, teachers, parents, and presence.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string", "enum": ["LEARNER", "TEACHER", "PARENT", "ADMIN"] },
+        "grade": { "type": "string" },
+        "assignedSubject": { "type": "string" },
+        "assignedSubjects": { "type": "array" },
+        "assignedClasses": { "type": "array" },
+        "points": { "type": "integer" },
+        "badges": { "type": "array" },
+        "isBlocked": { "type": "boolean" },
+        "isOnline": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "role", "grade", "assignedSubject", "points", "badges", "isBlocked", "schoolCode", "createdAt", "updatedAt"]
+    },
+    "InviteCode": {
+      "title": "InviteCode",
+      "description": "Admin-issued verification invite code for teacher onboarding.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["TEACHER", "ADMIN"] },
+        "label": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "label", "active", "createdByUid", "schoolCode", "createdAt"]
+    },
+    "RoleRequest": {
+      "title": "RoleRequest",
+      "description": "Pending verification request submitted by teachers without an invite code.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "requestedRole": { "type": "string", "enum": ["TEACHER"] },
+        "subject": { "type": "string" },
+        "assignedSubjects": { "type": "array" },
+        "assignedClasses": { "type": "array" },
+        "note": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "email", "requestedRole", "subject", "note", "status", "schoolCode", "createdAt", "updatedAt"]
+    },
+    "StudyResource": {
+      "title": "StudyResource",
+      "description": "Curriculum study note synced across devices and cached offline in Room.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "grade": { "type": "string" },
+        "content": { "type": "string" },
+        "estimatedReadTime": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "grade", "content", "estimatedReadTime", "authorUid", "authorName", "schoolCode", "createdAt", "updatedAt"]
+    },
+    "Quiz": {
+      "title": "Quiz",
+      "description": "Interactive subject quiz.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "grade": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "questionCount": { "type": "integer" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "grade", "authorUid", "authorName", "questionCount", "schoolCode", "createdAt", "updatedAt"]
+    },
+    "QuizQuestion": {
+      "title": "QuizQuestion",
+      "description": "Multiple choice question belonging to a quiz.",
+      "type": "object",
+      "properties": {
+        "quizId": { "type": "string" },
+        "questionText": { "type": "string" },
+        "optionA": { "type": "string" },
+        "optionB": { "type": "string" },
+        "optionC": { "type": "string" },
+        "optionD": { "type": "string" },
+        "correctAnswer": { "type": "string", "enum": ["A", "B", "C", "D"] },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["quizId", "questionText", "optionA", "optionB", "optionC", "optionD", "correctAnswer", "schoolCode", "createdAt"]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "Student quiz submission record.",
+      "type": "object",
+      "properties": {
+        "studentUid": { "type": "string" },
+        "studentName": { "type": "string" },
+        "quizId": { "type": "string" },
+        "quizTitle": { "type": "string" },
+        "subject": { "type": "string" },
+        "grade": { "type": "string" },
+        "score": { "type": "integer" },
+        "totalQuestions": { "type": "integer" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentUid", "studentName", "quizId", "quizTitle", "subject", "grade", "score", "totalQuestions", "schoolCode", "createdAt"]
+    },
+    "Homework": {
+      "title": "Homework",
+      "description": "Class homework assignment posted by teachers.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "grade": { "type": "string" },
+        "description": { "type": "string" },
+        "dueDate": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "postedByUser": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subject", "grade", "description", "dueDate", "authorUid", "postedByUser", "schoolCode", "createdAt", "updatedAt"]
+    },
+    "ParentAlert": {
+      "title": "ParentAlert",
+      "description": "Academic, attendance, or homework alert broadcast to parents.",
+      "type": "object",
+      "properties": {
+        "studentName": { "type": "string" },
+        "targetGrade": { "type": "string" },
+        "alertType": { "type": "string" },
+        "message": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "authorName": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentName", "targetGrade", "alertType", "message", "authorUid", "authorName", "schoolCode", "createdAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily student attendance status marked by staff.",
+      "type": "object",
+      "properties": {
+        "studentName": { "type": "string" },
+        "grade": { "type": "string" },
+        "date": { "type": "string" },
+        "status": { "type": "string", "enum": ["Present", "Absent", "Late"] },
+        "markedByUid": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentName", "grade", "date", "status", "markedByUid", "schoolCode", "createdAt", "updatedAt"]
+    },
+    "FeeRecord": {
+      "title": "FeeRecord",
+      "description": "Student school fees balance managed by admin.",
+      "type": "object",
+      "properties": {
+        "studentName": { "type": "string" },
+        "grade": { "type": "string" },
+        "totalRequired": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "lastPaymentDate": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["studentName", "grade", "totalRequired", "paidAmount", "lastPaymentDate", "updatedByUid", "schoolCode", "createdAt", "updatedAt"]
+    },
+    "ClassMessage": {
+      "title": "ClassMessage",
+      "description": "Real-time subject classroom discussion message.",
+      "type": "object",
+      "properties": {
+        "subject": { "type": "string" },
+        "grade": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "senderRole": { "type": "string" },
+        "messageText": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["subject", "grade", "senderUid", "senderName", "senderRole", "messageText", "schoolCode", "createdAt"]
+    },
+    "DirectMessage": {
+      "title": "DirectMessage",
+      "description": "Private 1-on-1 message between a parent and a teacher.",
+      "type": "object",
+      "properties": {
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "receiverUid": { "type": "string" },
+        "receiverName": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "text": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderUid", "senderName", "receiverUid", "receiverName", "participantUids", "text", "schoolCode", "createdAt"]
+    },
+    "GalleryMedia": {
+      "title": "GalleryMedia",
+      "description": "School life photo highlight.",
+      "type": "object",
+      "properties": {
+        "imageUrl": { "type": "string" },
+        "description": { "type": "string" },
+        "uploadedByUid": { "type": "string" },
+        "uploadedBy": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["imageUrl", "description", "uploadedByUid", "uploadedBy", "schoolCode", "createdAt"]
+    },
+    "SchoolEvent": {
+      "title": "SchoolEvent",
+      "description": "Academic calendar event.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "date": { "type": "string" },
+        "type": { "type": "string" },
+        "description": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "date", "type", "description", "authorUid", "schoolCode", "createdAt", "updatedAt"]
+    },
+    "LiveSession": {
+      "title": "LiveSession",
+      "description": "Live classroom broadcast metadata synced across devices.",
+      "type": "object",
+      "properties": {
+        "isLive": { "type": "boolean" },
+        "topic": { "type": "string" },
+        "subject": { "type": "string" },
+        "grade": { "type": "string" },
+        "teacherUid": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "quality": { "type": "string" },
+        "audioMuted": { "type": "boolean" },
+        "videoMuted": { "type": "boolean" },
+        "screenSharing": { "type": "boolean" },
+        "screenShareOwnerUid": { "type": "string" },
+        "screenShareOwnerName": { "type": "string" },
+        "sharedScreenImage": { "type": "string" },
+        "sharedScreenTitle": { "type": "string" },
+        "muteAllStudents": { "type": "boolean" },
+        "meetingUrl": { "type": "string" },
+        "meetingCode": { "type": "string" },
+        "stageMode": { "type": "string" },
+        "pinnedUid": { "type": "string" },
+        "sessionNotice": { "type": "string" },
+        "viewerCount": { "type": "integer" },
+        "schoolCode": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["isLive", "topic", "subject", "grade", "teacherUid", "teacherName", "quality", "audioMuted", "videoMuted", "viewerCount", "schoolCode", "updatedAt"]
+    },
+    "LiveParticipant": {
+      "title": "LiveParticipant",
+      "description": "Live classroom participant audio, video, hand-raise, screen share, and teacher mute state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sessionId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "role": { "type": "string" },
+        "audioMuted": { "type": "boolean" },
+        "videoMuted": { "type": "boolean" },
+        "screenSharing": { "type": "boolean" },
+        "mutedByTeacher": { "type": "boolean" },
+        "handRaised": { "type": "boolean" },
+        "handRaisedAtMs": { "type": "integer" },
+        "joined": { "type": "boolean" },
+        "schoolCode": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sessionId", "displayName", "role", "audioMuted", "videoMuted", "screenSharing", "mutedByTeacher", "joined", "schoolCode", "updatedAt"]
+    },
+    "LiveQuestion": {
+      "title": "LiveQuestion",
+      "description": "Live class Q&A question.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "senderUid": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "upvotes": { "type": "integer" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "senderUid", "senderName", "text", "upvotes", "schoolCode", "createdAt"]
+    },
+    "WhiteboardStroke": {
+      "title": "WhiteboardStroke",
+      "description": "Shared collaborative whiteboard stroke.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string" },
+        "authorUid": { "type": "string" },
+        "colorHex": { "type": "string" },
+        "strokeWidth": { "type": "number" },
+        "pointsEncoded": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "authorUid", "colorHex", "strokeWidth", "pointsEncoded", "schoolCode", "createdAt"]
+    },
+    "SchoolConfig": {
+      "title": "SchoolConfig",
+      "description": "Dynamic school subjects and classes configuration.",
+      "type": "object",
+      "properties": {
+        "subjects": { "type": "array" },
+        "classes": { "type": "array" },
+        "backgroundImageUrl": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["subjects", "classes", "schoolCode", "updatedAt"]
+    },
+    "ParentLinkRequest": {
+      "title": "ParentLinkRequest",
+      "description": "Parent request to link a learner to their account pending Admin verification against registered database learners.",
+      "type": "object",
+      "properties": {
+        "parentUid": { "type": "string" },
+        "parentName": { "type": "string" },
+        "parentEmail": { "type": "string" },
+        "studentName": { "type": "string" },
+        "studentClass": { "type": "string" },
+        "matchedStudentUid": { "type": "string" },
+        "matchedStudentName": { "type": "string" },
+        "matchedStudentClass": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "reviewedByUid": { "type": "string" },
+        "schoolCode": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["parentUid", "parentName", "parentEmail", "studentName", "studentClass", "status", "reviewedByUid", "schoolCode", "createdAt", "updatedAt"]
+    },
+    "TimetableSlot": {
+      "title": "TimetableSlot",
+      "description": "School timetable period managed by Admin and viewed by teachers and learners.",
+      "type": "object",
+      "properties": {
+        "grade": { "type": "string" },
+        "dayOfWeek": { "type": "string" },
+        "dayOrder": { "type": "integer" },
+        "startTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "periodLabel": { "type": "string" },
+        "subject": { "type": "string" },
+        "teacherName": { "type": "string" },
+        "room": { "type": "string" },
+        "slotType": { "type": "string", "enum": ["LESSON", "PRACTICAL", "BREAK", "LUNCH", "ASSEMBLY", "CO_CURRICULAR"] },
+        "schoolCode": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["grade", "dayOfWeek", "dayOrder", "startTime", "endTime", "periodLabel", "subject", "teacherName", "room", "slotType", "schoolCode", "updatedByUid", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles with PII isolated to owner and admin."
+    },
+    "/school_directory/{userId}": {
+      "schema": { "$ref": "#/entities/DirectoryEntry" },
+      "description": "Public non-PII school directory and gamification leaderboard."
+    },
+    "/invites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/InviteCode" },
+      "description": "Admin-issued teacher verification invite codes."
+    },
+    "/role_requests/{userId}": {
+      "schema": { "$ref": "#/entities/RoleRequest" },
+      "description": "Pending teacher verification requests awaiting admin approval."
+    },
+    "/parent_link_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/ParentLinkRequest" },
+      "description": "Parent-to-learner linking requests reviewed and attached by Admin."
+    },
+    "/study_resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/StudyResource" },
+      "description": "Curriculum study materials."
+    },
+    "/quizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/Quiz" },
+      "description": "Interactive quizzes."
+    },
+    "/quizzes/{quizId}/questions/{questionId}": {
+      "schema": { "$ref": "#/entities/QuizQuestion" },
+      "description": "Quiz multiple choice questions."
+    },
+    "/quiz_attempts/{attemptId}": {
+      "schema": { "$ref": "#/entities/QuizAttempt" },
+      "description": "Student quiz attempts and scores."
+    },
+    "/homeworks/{homeworkId}": {
+      "schema": { "$ref": "#/entities/Homework" },
+      "description": "Homework assignments."
+    },
+    "/parent_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/ParentAlert" },
+      "description": "Parent academic and attendance alerts."
+    },
+    "/attendance_records/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records."
+    },
+    "/fee_records/{recordId}": {
+      "schema": { "$ref": "#/entities/FeeRecord" },
+      "description": "School fee balance records."
+    },
+    "/class_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ClassMessage" },
+      "description": "Classroom chat messages."
+    },
+    "/direct_messages/{messageId}": {
+      "schema": { "$ref": "#/entities/DirectMessage" },
+      "description": "Private parent-teacher direct messages."
+    },
+    "/gallery_media/{mediaId}": {
+      "schema": { "$ref": "#/entities/GalleryMedia" },
+      "description": "School life gallery media."
+    },
+    "/school_events/{eventId}": {
+      "schema": { "$ref": "#/entities/SchoolEvent" },
+      "description": "School calendar events."
+    },
+    "/school_timetable/{slotId}": {
+      "schema": { "$ref": "#/entities/TimetableSlot" },
+      "description": "Weekly CBC/UACE school timetable managed by Admin."
+    },
+    "/live_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/LiveSession" },
+      "description": "Live classroom broadcast sessions."
+    },
+    "/live_participants/{participantId}": {
+      "schema": { "$ref": "#/entities/LiveParticipant" },
+      "description": "Live classroom participant audio, video, hand-raise, screen share, and teacher mute controls."
+    },
+    "/live_questions/{questionId}": {
+      "schema": { "$ref": "#/entities/LiveQuestion" },
+      "description": "Live class Q&A items."
+    },
+    "/whiteboard_strokes/{strokeId}": {
+      "schema": { "$ref": "#/entities/WhiteboardStroke" },
+      "description": "Real-time collaborative whiteboard strokes."
+    },
+    "/school_config/{configId}": {
+      "schema": { "$ref": "#/entities/SchoolConfig" },
+      "description": "Dynamic school subjects and classes configuration."
+    }
+  }
+}

@@ -1,0 +1,707 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Core Helpers
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isBootstrappedAdmin() {
+      return isSignedIn() &&
+             ('email' in request.auth.token) &&
+             ('email_verified' in request.auth.token) &&
+             request.auth.token.email == 'tumdevy@gmail.com' &&
+             request.auth.token.email_verified == true;
+    }
+
+    function userExists() {
+      return isSignedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() ||
+             (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))) ||
+             (userExists() && userDoc().role == 'ADMIN' && userDoc().isBlocked == false);
+    }
+
+    function isTeacher() {
+      return userExists() && userDoc().role == 'TEACHER' && userDoc().isBlocked == false;
+    }
+
+    function isStaff() {
+      return isAdmin() || isTeacher();
+    }
+
+    function isBlockedUser() {
+      return userExists() && userDoc().isBlocked == true;
+    }
+
+    function getUserDisplayName() {
+      return userExists() ? userDoc().displayName : '';
+    }
+
+    function getUserLinkedChildren() {
+      return userExists() && ('linkedChildren' in userDoc()) ? userDoc().linkedChildren : [];
+    }
+
+    function hasValidTeacherInvite(code) {
+      return isValidId(code) &&
+             exists(/databases/$(database)/documents/invites/$(code)) &&
+             get(/databases/$(database)/documents/invites/$(code)).data.active == true &&
+             get(/databases/$(database)/documents/invites/$(code)).data.role == 'TEACHER';
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Helpers
+    // ------------------------------------------------------------------
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() <= 160 &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.role in ['LEARNER', 'TEACHER', 'PARENT', 'ADMIN'] &&
+             data.grade is string && data.grade.size() <= 40 &&
+             data.schoolPayCode is string && data.schoolPayCode.size() <= 40 &&
+             data.phone is string && data.phone.size() <= 30 &&
+             data.assignedSubject is string && data.assignedSubject.size() <= 60 &&
+             (!('assignedSubjects' in data) || (data.assignedSubjects is list && data.assignedSubjects.size() <= 20 && (data.assignedSubjects.size() == 0 || data.assignedSubjects[0] is string))) &&
+             (!('assignedClasses' in data) || (data.assignedClasses is list && data.assignedClasses.size() <= 20 && (data.assignedClasses.size() == 0 || data.assignedClasses[0] is string))) &&
+             data.linkedChildren is list && data.linkedChildren.size() <= 10 &&
+             (data.linkedChildren.size() == 0 || data.linkedChildren[0] is string) &&
+             (!('inviteCode' in data) || data.inviteCode == null || (data.inviteCode is string && data.inviteCode.size() <= 64)) &&
+             data.isBlocked is bool &&
+             (!('isOnline' in data) || data.isOnline is bool) &&
+             (!('lastSeenAt' in data) || isValidTimestamp(data.lastSeenAt)) &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDirectoryEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.role in ['LEARNER', 'TEACHER', 'PARENT', 'ADMIN'] &&
+             data.grade is string && data.grade.size() <= 40 &&
+             data.assignedSubject is string && data.assignedSubject.size() <= 60 &&
+             (!('assignedSubjects' in data) || (data.assignedSubjects is list && data.assignedSubjects.size() <= 20 && (data.assignedSubjects.size() == 0 || data.assignedSubjects[0] is string))) &&
+             (!('assignedClasses' in data) || (data.assignedClasses is list && data.assignedClasses.size() <= 20 && (data.assignedClasses.size() == 0 || data.assignedClasses[0] is string))) &&
+             data.points is int && data.points >= 0 && data.points <= 1000000 &&
+             data.badges is list && data.badges.size() <= 25 &&
+             (data.badges.size() == 0 || data.badges[0] is string) &&
+             data.isBlocked is bool &&
+             (!('isOnline' in data) || data.isOnline is bool) &&
+             (!('lastSeenAt' in data) || isValidTimestamp(data.lastSeenAt)) &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidInvite(data) {
+      return data.role in ['TEACHER', 'ADMIN'] &&
+             data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+             data.active is bool &&
+             data.createdByUid is string && data.createdByUid.size() >= 1 && data.createdByUid.size() <= 128 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidRoleRequest(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.email is string && data.email.size() <= 160 &&
+             data.requestedRole == 'TEACHER' &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             (!('assignedSubjects' in data) || (data.assignedSubjects is list && data.assignedSubjects.size() <= 20 && (data.assignedSubjects.size() == 0 || data.assignedSubjects[0] is string))) &&
+             (!('assignedClasses' in data) || (data.assignedClasses is list && data.assignedClasses.size() <= 20 && (data.assignedClasses.size() == 0 || data.assignedClasses[0] is string))) &&
+             data.note is string && data.note.size() <= 300 &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidStudyResource(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 50000 &&
+             data.estimatedReadTime is string && data.estimatedReadTime.size() <= 30 &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQuiz(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.questionCount is int && data.questionCount >= 0 && data.questionCount <= 100 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidQuizQuestion(data) {
+      return data.quizId is string && isValidId(data.quizId) &&
+             data.questionText is string && data.questionText.size() >= 1 && data.questionText.size() <= 600 &&
+             data.optionA is string && data.optionA.size() >= 1 && data.optionA.size() <= 300 &&
+             data.optionB is string && data.optionB.size() >= 1 && data.optionB.size() <= 300 &&
+             data.optionC is string && data.optionC.size() >= 1 && data.optionC.size() <= 300 &&
+             data.optionD is string && data.optionD.size() >= 1 && data.optionD.size() <= 300 &&
+             data.correctAnswer in ['A', 'B', 'C', 'D'] &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidQuizAttempt(data) {
+      return data.studentUid is string && data.studentUid.size() >= 1 && data.studentUid.size() <= 128 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+             data.quizId is string && data.quizId.size() >= 1 && data.quizId.size() <= 128 &&
+             data.quizTitle is string && data.quizTitle.size() >= 1 && data.quizTitle.size() <= 160 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+             data.score is int && data.score >= 0 && data.score <= 200 &&
+             data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidHomework(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 4000 &&
+             data.dueDate is string && data.dueDate.size() >= 1 && data.dueDate.size() <= 60 &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.postedByUser is string && data.postedByUser.size() >= 1 && data.postedByUser.size() <= 80 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidParentAlert(data) {
+      return data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+             data.targetGrade is string && data.targetGrade.size() <= 40 &&
+             data.alertType is string && data.alertType.size() >= 1 && data.alertType.size() <= 40 &&
+             data.message is string && data.message.size() >= 1 && data.message.size() <= 1000 &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAttendanceRecord(data) {
+      return data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+             data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+             data.date is string && data.date.size() >= 1 && data.date.size() <= 20 &&
+             data.status in ['Present', 'Absent', 'Late'] &&
+             data.markedByUid is string && data.markedByUid.size() >= 1 && data.markedByUid.size() <= 128 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidFeeRecord(data) {
+      return data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+             data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+             data.totalRequired is number && data.totalRequired >= 0 &&
+             data.paidAmount is number && data.paidAmount >= 0 &&
+             data.lastPaymentDate is string && data.lastPaymentDate.size() <= 40 &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidClassMessage(data) {
+      return data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.senderRole in ['Learner', 'Teacher', 'Admin', 'Parent'] &&
+             data.messageText is string && data.messageText.size() >= 1 && data.messageText.size() <= 2000 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidDirectMessage(data) {
+      return data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.receiverUid is string && data.receiverUid.size() >= 1 && data.receiverUid.size() <= 128 &&
+             data.receiverName is string && data.receiverName.size() >= 1 && data.receiverName.size() <= 80 &&
+             data.participantUids is list && data.participantUids.size() == 2 &&
+             data.participantUids[0] is string && data.participantUids[1] is string &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 2000 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidGalleryMedia(data) {
+      return data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500000 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 500 &&
+             data.uploadedByUid is string && data.uploadedByUid.size() >= 1 && data.uploadedByUid.size() <= 128 &&
+             data.uploadedBy is string && data.uploadedBy.size() >= 1 && data.uploadedBy.size() <= 80 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSchoolEvent(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.date is string && data.date.size() >= 1 && data.date.size() <= 60 &&
+             data.type is string && data.type.size() >= 1 && data.type.size() <= 40 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLiveSession(data) {
+      return data.isLive is bool &&
+             data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 160 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 60 &&
+             data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+             data.teacherUid is string && data.teacherUid.size() >= 1 && data.teacherUid.size() <= 128 &&
+             data.teacherName is string && data.teacherName.size() >= 1 && data.teacherName.size() <= 80 &&
+             data.quality is string && data.quality.size() <= 30 &&
+             data.audioMuted is bool &&
+             data.videoMuted is bool &&
+             (!('screenSharing' in data) || data.screenSharing is bool) &&
+             (!('screenShareOwnerUid' in data) || (data.screenShareOwnerUid is string && data.screenShareOwnerUid.size() <= 128)) &&
+             (!('screenShareOwnerName' in data) || (data.screenShareOwnerName is string && data.screenShareOwnerName.size() <= 80)) &&
+             (!('sharedScreenImage' in data) || (data.sharedScreenImage is string && data.sharedScreenImage.size() <= 460000)) &&
+             (!('sharedScreenTitle' in data) || (data.sharedScreenTitle is string && data.sharedScreenTitle.size() <= 160)) &&
+             (!('muteAllStudents' in data) || data.muteAllStudents is bool) &&
+             (!('meetingUrl' in data) || (data.meetingUrl is string && data.meetingUrl.size() <= 400)) &&
+             (!('meetingCode' in data) || (data.meetingCode is string && data.meetingCode.size() <= 40)) &&
+             (!('stageMode' in data) || data.stageMode in ['TILES', 'WHITEBOARD', 'SCREEN']) &&
+             (!('pinnedUid' in data) || (data.pinnedUid is string && data.pinnedUid.size() <= 128)) &&
+             (!('sessionNotice' in data) || (data.sessionNotice is string && data.sessionNotice.size() <= 300)) &&
+             data.viewerCount is int && data.viewerCount >= 0 && data.viewerCount <= 10000 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLiveParticipant(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.sessionId is string && isValidId(data.sessionId) &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             data.role in ['LEARNER', 'TEACHER', 'PARENT', 'ADMIN'] &&
+             data.audioMuted is bool &&
+             data.videoMuted is bool &&
+             data.screenSharing is bool &&
+             data.mutedByTeacher is bool &&
+             (!('handRaised' in data) || data.handRaised is bool) &&
+             (!('handRaisedAtMs' in data) || (data.handRaisedAtMs is int && data.handRaisedAtMs >= 0)) &&
+             data.joined is bool &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTimetableSlot(data) {
+      return data.grade is string && data.grade.size() >= 1 && data.grade.size() <= 40 &&
+             data.dayOfWeek in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'] &&
+             data.dayOrder is int && data.dayOrder >= 1 && data.dayOrder <= 7 &&
+             data.startTime is string && data.startTime.size() >= 1 && data.startTime.size() <= 10 &&
+             data.endTime is string && data.endTime.size() >= 1 && data.endTime.size() <= 10 &&
+             data.periodLabel is string && data.periodLabel.size() >= 1 && data.periodLabel.size() <= 40 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+             data.teacherName is string && data.teacherName.size() <= 80 &&
+             data.room is string && data.room.size() <= 60 &&
+             data.slotType in ['LESSON', 'PRACTICAL', 'BREAK', 'LUNCH', 'ASSEMBLY', 'CO_CURRICULAR'] &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             data.updatedByUid is string && data.updatedByUid.size() >= 1 && data.updatedByUid.size() <= 128 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLiveQuestion(data) {
+      return data.sessionId is string && isValidId(data.sessionId) &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             data.upvotes is int && data.upvotes >= 0 && data.upvotes <= 100000 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidWhiteboardStroke(data) {
+      return data.sessionId is string && isValidId(data.sessionId) &&
+             data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128 &&
+             data.colorHex is string && data.colorHex.size() >= 4 && data.colorHex.size() <= 16 &&
+             data.strokeWidth is number && data.strokeWidth >= 1 && data.strokeWidth <= 40 &&
+             data.pointsEncoded is string && data.pointsEncoded.size() >= 1 && data.pointsEncoded.size() <= 20000 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidSchoolConfig(data) {
+      return data.subjects is list && data.subjects.size() <= 40 &&
+             (data.subjects.size() == 0 || data.subjects[0] is string) &&
+             data.classes is list && data.classes.size() <= 20 &&
+             (data.classes.size() == 0 || data.classes[0] is string) &&
+             (!('backgroundImageUrl' in data) || (data.backgroundImageUrl is string && data.backgroundImageUrl.size() <= 500000)) &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidParentLinkRequest(data) {
+      return data.parentUid is string && data.parentUid.size() >= 1 && data.parentUid.size() <= 128 &&
+             data.parentName is string && data.parentName.size() >= 1 && data.parentName.size() <= 80 &&
+             data.parentEmail is string && data.parentEmail.size() <= 160 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+             data.studentClass is string && data.studentClass.size() >= 1 && data.studentClass.size() <= 40 &&
+             (!('matchedStudentUid' in data) || (data.matchedStudentUid is string && data.matchedStudentUid.size() <= 128)) &&
+             (!('matchedStudentName' in data) || (data.matchedStudentName is string && data.matchedStudentName.size() <= 80)) &&
+             (!('matchedStudentClass' in data) || (data.matchedStudentClass is string && data.matchedStudentClass.size() <= 40)) &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             data.reviewedByUid is string && data.reviewedByUid.size() <= 128 &&
+             data.schoolCode == 'BHSS_NAKASEKE' &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if false;
+      allow create, update, delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'role', 'grade', 'schoolPayCode', 'phone', 'assignedSubject', 'linkedChildren', 'isBlocked', 'schoolCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'role', 'grade', 'schoolPayCode', 'phone', 'assignedSubject', 'assignedSubjects', 'assignedClasses', 'linkedChildren', 'inviteCode', 'isBlocked', 'isOnline', 'lastSeenAt', 'schoolCode', 'createdAt', 'updatedAt']) &&
+                       (
+                         isAdmin() ||
+                         (request.auth.uid == userId && incoming().isBlocked == false && (
+                           incoming().role == 'LEARNER' ||
+                           (incoming().role == 'PARENT' && incoming().linkedChildren.size() == 0) ||
+                           (incoming().role == 'ADMIN' && isBootstrappedAdmin()) ||
+                           (incoming().role == 'TEACHER' && ('inviteCode' in incoming()) && incoming().inviteCode is string && hasValidTeacherInvite(incoming().inviteCode))
+                         ))
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().schoolCode == existing().schoolCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isAdmin() &&
+                          (existing().email != 'tumdevy@gmail.com' || isBootstrappedAdmin()) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'grade', 'schoolPayCode', 'phone', 'assignedSubject', 'assignedSubjects', 'assignedClasses', 'linkedChildren', 'isBlocked', 'isOnline', 'lastSeenAt', 'updatedAt'])) ||
+                         (request.auth.uid == userId &&
+                          existing().isBlocked == false &&
+                          incoming().role == existing().role &&
+                          incoming().isBlocked == existing().isBlocked &&
+                          (existing().role != 'TEACHER' || incoming().grade == existing().grade) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'grade', 'schoolPayCode', 'phone', 'isOnline', 'lastSeenAt', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && isAdmin() && (existing().email != 'tumdevy@gmail.com' || isBootstrappedAdmin());
+    }
+
+    match /school_directory/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidDirectoryEntry(incoming()) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'role', 'grade', 'assignedSubject', 'points', 'badges', 'isBlocked', 'schoolCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'role', 'grade', 'assignedSubject', 'assignedSubjects', 'assignedClasses', 'points', 'badges', 'isBlocked', 'isOnline', 'lastSeenAt', 'schoolCode', 'createdAt', 'updatedAt']) &&
+                       (
+                         isAdmin() ||
+                         (request.auth.uid == userId &&
+                          incoming().isBlocked == false &&
+                          userExists() &&
+                          incoming().role == userDoc().role)
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidDirectoryEntry(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().schoolCode == existing().schoolCode &&
+                       incoming().createdAt == existing().createdAt &&
+                       (
+                         (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'grade', 'assignedSubject', 'assignedSubjects', 'assignedClasses', 'points', 'badges', 'isBlocked', 'isOnline', 'lastSeenAt', 'updatedAt'])) ||
+                         (request.auth.uid == userId &&
+                          existing().isBlocked == false &&
+                          incoming().role == existing().role &&
+                          incoming().isBlocked == existing().isBlocked &&
+                          (existing().role != 'TEACHER' || incoming().grade == existing().grade) &&
+                          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'grade', 'points', 'badges', 'isOnline', 'lastSeenAt', 'updatedAt']))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(userId) && isAdmin();
+    }
+
+    match /invites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+      allow list: if isAdmin() || (isSignedIn() && resource.data.createdByUid == request.auth.uid);
+      allow create: if isSignedIn() && isValidId(inviteCode) && isAdmin() && isValidInvite(incoming()) && incoming().createdByUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(inviteCode) && isAdmin() && isValidInvite(incoming()) && incoming().createdByUid == existing().createdByUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && isValidId(inviteCode) && isAdmin();
+    }
+
+    match /role_requests/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidRoleRequest(incoming()) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'email', 'requestedRole', 'subject', 'note', 'status', 'schoolCode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'requestedRole', 'subject', 'assignedSubjects', 'assignedClasses', 'note', 'status', 'schoolCode', 'createdAt', 'updatedAt']);
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isAdmin() &&
+                       isValidRoleRequest(incoming()) &&
+                       existing().status == 'PENDING' &&
+                       incoming().status in ['APPROVED', 'REJECTED'] &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+      allow delete: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+    }
+
+    match /parent_link_requests/{requestId} {
+      allow get: if isSignedIn() && isValidId(requestId) && (isAdmin() || existing().parentUid == request.auth.uid);
+      allow list: if isSignedIn() && (isBootstrappedAdmin() || isAdmin() || resource.data.parentUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       !isBlockedUser() &&
+                       isValidParentLinkRequest(incoming()) &&
+                       incoming().parentUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().reviewedByUid == '';
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isAdmin() &&
+                       isValidParentLinkRequest(incoming()) &&
+                       existing().status == 'PENDING' &&
+                       incoming().status in ['APPROVED', 'REJECTED'] &&
+                       incoming().parentUid == existing().parentUid &&
+                       incoming().studentName == existing().studentName &&
+                       incoming().studentClass == existing().studentClass &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewedByUid', 'matchedStudentUid', 'matchedStudentName', 'matchedStudentClass', 'updatedAt']) &&
+                       (
+                         incoming().status == 'REJECTED' ||
+                         (
+                           ('matchedStudentUid' in incoming()) &&
+                           incoming().matchedStudentUid is string &&
+                           incoming().matchedStudentUid.size() >= 1 &&
+                           exists(/databases/$(database)/documents/school_directory/$(incoming().matchedStudentUid)) &&
+                           get(/databases/$(database)/documents/school_directory/$(incoming().matchedStudentUid)).data.role == 'LEARNER' &&
+                           get(/databases/$(database)/documents/school_directory/$(incoming().matchedStudentUid)).data.isBlocked == false &&
+                           incoming().matchedStudentName == get(/databases/$(database)/documents/school_directory/$(incoming().matchedStudentUid)).data.displayName
+                         )
+                       );
+      allow delete: if isSignedIn() && isValidId(requestId) && (isAdmin() || existing().parentUid == request.auth.uid);
+    }
+
+    match /study_resources/{resourceId} {
+      allow get: if isSignedIn() && isValidId(resourceId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(resourceId) && isStaff() && isValidStudyResource(incoming()) && incoming().authorUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(resourceId) && isStaff() && isValidStudyResource(incoming()) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && isValidId(resourceId) && (isAdmin() || (isStaff() && existing().authorUid == request.auth.uid));
+    }
+
+    match /quizzes/{quizId} {
+      allow get: if isSignedIn() && isValidId(quizId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(quizId) && isStaff() && isValidQuiz(incoming()) && incoming().authorUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(quizId) && isStaff() && isValidQuiz(incoming()) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && isValidId(quizId) && isStaff();
+
+      match /questions/{questionId} {
+        allow get: if isSignedIn() && isValidId(quizId) && isValidId(questionId);
+        allow list: if isSignedIn() && isValidId(quizId) && resource.data.schoolCode == 'BHSS_NAKASEKE';
+        allow create: if isSignedIn() && isValidId(quizId) && isValidId(questionId) && isStaff() && isValidQuizQuestion(incoming()) && incoming().quizId == quizId && existsAfter(/databases/$(database)/documents/quizzes/$(quizId));
+        allow update: if isSignedIn() && isValidId(quizId) && isValidId(questionId) && isStaff() && isValidQuizQuestion(incoming()) && incoming().quizId == existing().quizId && incoming().createdAt == existing().createdAt;
+        allow delete: if isSignedIn() && isValidId(quizId) && isValidId(questionId) && isStaff();
+      }
+    }
+
+    match /quiz_attempts/{attemptId} {
+      allow get: if isSignedIn() && isValidId(attemptId) && (existing().studentUid == request.auth.uid || isStaff() || (existing().studentName in getUserLinkedChildren()));
+      allow list: if isSignedIn() && (resource.data.studentUid == request.auth.uid || isStaff() || (resource.data.studentName in getUserLinkedChildren()));
+      allow create: if isSignedIn() && isValidId(attemptId) && !isBlockedUser() && isValidQuizAttempt(incoming()) && incoming().studentUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(attemptId) && isAdmin();
+    }
+
+    match /homeworks/{homeworkId} {
+      allow get: if isSignedIn() && isValidId(homeworkId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(homeworkId) && isStaff() && isValidHomework(incoming()) && incoming().authorUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(homeworkId) && isStaff() && isValidHomework(incoming()) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && isValidId(homeworkId) && isStaff();
+    }
+
+    match /parent_alerts/{alertId} {
+      allow get: if isSignedIn() && isValidId(alertId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(alertId) && isStaff() && isValidParentAlert(incoming()) && incoming().authorUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(alertId) && isAdmin() && isValidParentAlert(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && isValidId(alertId) && isStaff();
+    }
+
+    match /attendance_records/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (isStaff() || existing().studentName == getUserDisplayName() || (existing().studentName in getUserLinkedChildren()));
+      allow list: if isSignedIn() && (isStaff() || resource.data.studentName == getUserDisplayName() || (resource.data.studentName in getUserLinkedChildren()));
+      allow create: if isSignedIn() && isValidId(recordId) && isStaff() && isValidAttendanceRecord(incoming()) && incoming().markedByUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(recordId) && isStaff() && isValidAttendanceRecord(incoming()) && incoming().markedByUid == request.auth.uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && isValidId(recordId) && isAdmin();
+    }
+
+    match /fee_records/{recordId} {
+      allow get: if isSignedIn() && isValidId(recordId) && (isAdmin() || existing().studentName == getUserDisplayName() || (existing().studentName in getUserLinkedChildren()));
+      allow list: if isSignedIn() && (isAdmin() || resource.data.studentName == getUserDisplayName() || (resource.data.studentName in getUserLinkedChildren()));
+      allow create: if isSignedIn() && isValidId(recordId) && isAdmin() && isValidFeeRecord(incoming()) && incoming().updatedByUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(recordId) && isAdmin() && isValidFeeRecord(incoming()) && incoming().updatedByUid == request.auth.uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && isValidId(recordId) && isAdmin();
+    }
+
+    match /class_messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(messageId) && !isBlockedUser() && isValidClassMessage(incoming()) && incoming().senderUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(messageId) && (isAdmin() || existing().senderUid == request.auth.uid);
+    }
+
+    match /direct_messages/{messageId} {
+      allow get: if isSignedIn() && isValidId(messageId) && (request.auth.uid in existing().participantUids);
+      allow list: if isSignedIn() && (request.auth.uid in resource.data.participantUids);
+      allow create: if isSignedIn() && isValidId(messageId) && !isBlockedUser() && isValidDirectMessage(incoming()) && incoming().senderUid == request.auth.uid && (request.auth.uid in incoming().participantUids);
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(messageId) && (isAdmin() || existing().senderUid == request.auth.uid);
+    }
+
+    match /gallery_media/{mediaId} {
+      allow get: if isSignedIn() && isValidId(mediaId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(mediaId) && isAdmin() && isValidGalleryMedia(incoming()) && incoming().uploadedByUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(mediaId) && isAdmin();
+    }
+
+    match /school_events/{eventId} {
+      allow get: if isSignedIn() && isValidId(eventId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(eventId) && isStaff() && isValidSchoolEvent(incoming()) && incoming().authorUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(eventId) && isStaff() && isValidSchoolEvent(incoming()) && incoming().authorUid == existing().authorUid && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && isValidId(eventId) && isStaff();
+    }
+
+    match /school_timetable/{slotId} {
+      allow get: if isSignedIn() && isValidId(slotId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(slotId) && isAdmin() && isValidTimetableSlot(incoming()) && incoming().updatedByUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(slotId) && isAdmin() && isValidTimetableSlot(incoming()) && incoming().updatedByUid == request.auth.uid && incoming().createdAt == existing().createdAt;
+      allow delete: if isSignedIn() && isValidId(slotId) && isAdmin();
+    }
+
+    match /live_sessions/{sessionId} {
+      allow get: if isSignedIn() && isValidId(sessionId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(sessionId) && isStaff() && isValidLiveSession(incoming());
+      allow update: if isSignedIn() && isValidId(sessionId) && isValidLiveSession(incoming()) && (
+        isStaff() ||
+        (!isBlockedUser() && incoming().diff(existing()).affectedKeys().hasOnly(['viewerCount', 'updatedAt'])) ||
+        (!isBlockedUser() && existing().isLive == true &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['screenSharing', 'screenShareOwnerUid', 'screenShareOwnerName', 'sharedScreenImage', 'sharedScreenTitle', 'stageMode', 'updatedAt']) &&
+         ((incoming().screenSharing == true && incoming().screenShareOwnerUid == request.auth.uid) ||
+          (incoming().screenSharing == false && existing().screenShareOwnerUid == request.auth.uid)))
+      );
+      allow delete: if isSignedIn() && isValidId(sessionId) && isAdmin();
+    }
+
+    match /live_participants/{participantId} {
+      allow get: if isSignedIn() && isValidId(participantId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(participantId) && !isBlockedUser() && isValidLiveParticipant(incoming()) && incoming().userId == request.auth.uid && incoming().mutedByTeacher == false;
+      allow update: if isSignedIn() && isValidId(participantId) && isValidLiveParticipant(incoming()) && incoming().userId == existing().userId && (
+        isStaff() ||
+        (request.auth.uid == existing().userId &&
+         !isBlockedUser() &&
+         incoming().mutedByTeacher == existing().mutedByTeacher &&
+         (!existing().mutedByTeacher || incoming().audioMuted == true))
+      );
+      allow delete: if isSignedIn() && isValidId(participantId) && (isStaff() || existing().userId == request.auth.uid);
+    }
+
+    match /live_questions/{questionId} {
+      allow get: if isSignedIn() && isValidId(questionId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(questionId) && !isBlockedUser() && isValidLiveQuestion(incoming()) && incoming().senderUid == request.auth.uid;
+      allow update: if isSignedIn() && isValidId(questionId) && !isBlockedUser() && isValidLiveQuestion(incoming()) && incoming().senderUid == existing().senderUid && incoming().text == existing().text && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['upvotes']);
+      allow delete: if isSignedIn() && isValidId(questionId) && (isStaff() || existing().senderUid == request.auth.uid);
+    }
+
+    match /whiteboard_strokes/{strokeId} {
+      allow get: if isSignedIn() && isValidId(strokeId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create: if isSignedIn() && isValidId(strokeId) && !isBlockedUser() && isValidWhiteboardStroke(incoming()) && incoming().authorUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(strokeId) && (isStaff() || existing().authorUid == request.auth.uid);
+    }
+
+    match /school_config/{configId} {
+      allow get: if isSignedIn() && isValidId(configId);
+      allow list: if isSignedIn() && resource.data.schoolCode == 'BHSS_NAKASEKE';
+      allow create, update: if isSignedIn() && isValidId(configId) && isAdmin() && isValidSchoolConfig(incoming());
+      allow delete: if false;
+    }
+  }
+}
